@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My summary | SMART Patient App</title>
+  <title>FHIR Wrapped | Your Health in Review</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <style>
@@ -16,11 +16,34 @@
     .error { color: #8a1f1f; }
     .muted { color: #444; }
     #qr { display: none; margin-top: 0.75rem; }
-  </style>
+  
+    * { box-sizing: border-box; }
+    body { background:#141022; color:#faf7ff; max-width:46rem; }
+    h1 { font-size:clamp(2rem,7vw,3.5rem); letter-spacing:-.06em; margin-bottom:0; }
+    .spark { color:#c6ff57; } .tagline { color:#d4c5ec; margin-top:.2rem; }
+    a { color:#d7ff87; } .muted { color:#d4c5ec; } .error { color:#ffb4c0; }
+    #story { min-height:340px; border-radius:28px; padding:clamp(24px,6vw,48px); background:linear-gradient(145deg,#c6ff57,#81e5b5); color:#17231a; display:flex; flex-direction:column; justify-content:center; overflow-wrap:anywhere; }
+    #story[data-theme="1"] { background:linear-gradient(145deg,#bba4ff,#ff9ed1); color:#291443; }
+    #story[data-theme="2"] { background:linear-gradient(145deg,#ffb15d,#ffe58c); color:#39200c; }
+    #eyebrow { text-transform:uppercase; font-size:.8rem; font-weight:800; letter-spacing:.15em; }
+    #story-title { font-size:clamp(1.5rem,5vw,2.5rem); line-height:1.1; }
+    #story-value { font-size:clamp(2rem,8vw,4.5rem); font-weight:900; line-height:1.05; margin:1rem 0; letter-spacing:-.045em; }
+    #story-detail { white-space:pre-line; font-size:1rem; }
+    #progress { display:flex; gap:6px; margin-bottom:12px; }
+    #progress span { height:5px; flex:1; background:#54465e; border-radius:8px; }
+    #progress .done { background:#c6ff57; }
+    .controls { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:14px; }
+    button { border:0; border-radius:24px; padding:12px 20px; background:#c6ff57; color:#18200f; font-weight:700; cursor:pointer; }
+    button:disabled { opacity:.45; cursor:default; }
+    button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid #ff9ed1; outline-offset:4px; }
+    details { border:1px solid #54465e; border-radius:16px; padding:16px; margin-top:24px; }
+    summary { cursor:pointer; font-weight:700; }
+    #qr { background:white; padding:12px; width:fit-content; max-width:100%; }
+    </style>
 </head>
 <body>
   <main>
-    <h1>My summary</h1>
+    <h1>FHIR Wrapped <span class="spark">✦</span></h1><p class="tagline">Your health. Your story.</p>
 
     <section id="signed-out">
       <p>Sign in as the patient. This app builds an International Patient Summary from your sandbox record, then a SMART Health Link you can scan.</p>
@@ -31,7 +54,14 @@
     </section>
 
     <section id="record" hidden>
-      <h2>Patient</h2>
+      <section id="wrapped" aria-label="Health recap">
+<div id="progress" aria-hidden="true"></div>
+<div id="story" tabindex="0" aria-live="polite"><p id="eyebrow"></p><h2 id="story-title"></h2><p id="story-value"></p><p id="story-detail"></p></div>
+<div class="controls"><button id="prev" type="button">← Back</button><span id="position"></span><button id="next" type="button">Next →</button></div>
+<p class="muted">Sandbox record snapshot • Not medical advice or a complete annual history.</p>
+</section>
+<details><summary>View full patient record</summary>
+<h2>Patient</h2>
       <p id="identity"></p>
 
       <h2>Problems</h2>
@@ -45,9 +75,10 @@
       <h2>Results</h2>
       <ul id="results"></ul>
 
+      </details>
       <section>
         <h2>SMART Health Link</h2>
-        <p class="muted">Creates a SMART Health Link and hosts the encrypted summary on the public SHL demo server so you can scan right away.</p>
+        <p class="muted">Sandbox demonstration only. Creates a link to the encrypted summary on a public demo server. Anyone with the link can access the shared information; never use real patient data.</p>
         <p><button id="share" type="button">Create health link</button></p>
         <p id="share-status" class="muted"></p>
         <textarea id="share-link" hidden readonly></textarea>
@@ -78,6 +109,7 @@
     });
 
     document.getElementById("share").addEventListener("click", function () {
+      if (!confirm("Share this synthetic sandbox record using a public demo service? Anyone with the link can read it.")) return;
       createHealthLink(summary).catch(function (error) {
         document.getElementById("share-status").textContent = error.message || String(error);
       });
@@ -130,14 +162,51 @@
       fillList("medications", data.medications, medicationName);
       fillList("immunizations", data.immunizations, function (item) { return codeText(item.vaccineCode); });
       fillList("results", data.results, resultLine);
+      buildWrapped(data);
     }
+
+
+    // Recap uses only the signed-in patient's returned records.
+    var slides = [], slideIndex = 0;
+    function buildWrapped(data) {
+      function names(items, label) {
+        return items.slice(0,4).map(label).filter(Boolean).join("\n") || "No entries returned.";
+      }
+      function count(items) { return items.length ? String(items.length) : "No entries"; }
+      slides = [
+        {title:"Meet your health story", value:formatName(data.patient), detail:formatAge(data.patient.birthDate)+" • Your available health record, in review."},
+        {title:"Your health by the numbers", value:count(data.results), detail:"Observation records returned.\n"+names(data.results,resultLine)},
+        {title:"Your medication recap", value:count(data.medications), detail:"Medication requests returned (not necessarily active).\n"+names(data.medications,medicationName)},
+        {title:"Your immunization recap", value:count(data.immunizations), detail:"Immunization records returned.\n"+names(data.immunizations,function(x){return codeText(x.vaccineCode);})},
+        {title:"Your health history", value:count(data.problems), detail:"Condition records returned.\n"+names(data.problems,function(x){return codeText(x.code);})},
+        {title:"Know your allergies", value:count(data.allergies), detail:"Allergy records returned.\n"+names(data.allergies,function(x){return codeText(x.code);})},
+        {title:"That's a wrap!", value:"Your story continues.", detail:"Explore your full returned record below. Keep your health information private."}
+      ];
+      slideIndex=0; renderSlide();
+    }
+    function renderSlide() {
+      var slide=slides[slideIndex]; if(!slide)return;
+      document.getElementById("story").dataset.theme=String(slideIndex%3);
+      document.getElementById("eyebrow").textContent="FHIR Wrapped / "+(slideIndex+1);
+      document.getElementById("story-title").textContent=slide.title;
+      document.getElementById("story-value").textContent=slide.value;
+      document.getElementById("story-detail").textContent=slide.detail;
+      document.getElementById("position").textContent=(slideIndex+1)+" / "+slides.length;
+      document.getElementById("prev").disabled=slideIndex===0;
+      document.getElementById("next").textContent=slideIndex===slides.length-1?"Replay ↻":"Next →";
+      var progress=document.getElementById("progress"); progress.textContent="";
+      slides.forEach(function(_,i){var bar=document.createElement("span");if(i<=slideIndex)bar.className="done";progress.appendChild(bar);});
+    }
+    document.getElementById("prev").addEventListener("click",function(){if(slideIndex>0){slideIndex--;renderSlide();}});
+    document.getElementById("next").addEventListener("click",function(){if(slides.length){slideIndex=(slideIndex+1)%slides.length;renderSlide();}});
+    document.getElementById("story").addEventListener("keydown",function(e){if(e.key==="ArrowRight"){e.preventDefault();document.getElementById("next").click();}if(e.key==="ArrowLeft"){e.preventDefault();document.getElementById("prev").click();}});
 
     function fillList(id, items, label) {
       var list = document.getElementById(id);
       list.textContent = "";
       if (!items.length) {
         var empty = document.createElement("li");
-        empty.textContent = "None recorded";
+        empty.textContent = "No entries returned";
         list.appendChild(empty);
         return;
       }
